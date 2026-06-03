@@ -1,0 +1,18 @@
+{
+  "apps": [
+    {
+      "alias": "feed-studio-server",
+      "app_id": "REMPLACER_PAR_APP_ID_SERVER",
+      "deploy_url": "REMPLACER_PAR_DEPLOY_URL_SERVER",
+      "name": "feed-studio-server",
+      "writeable_path": "."
+    },
+    {
+      "alias": "feed-studio-client",
+      "app_id": "REMPLACER_PAR_APP_ID_CLIENT",
+      "deploy_url": "REMPLACER_PAR_DEPLOY_URL_CLIENT",
+      "name": "feed-studio-client",
+      "writeable_path": "."
+    }
+  ]
+}
