@@ -1,0 +1,10 @@
+# SPA fallback (vue-router en mode history) : toute requête qui ne correspond pas à un
+# fichier/dossier existant est servie par index.html, qui charge l'app côté client.
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /
+  RewriteRule ^index\.html$ - [L]
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule . /index.html [L]
+</IfModule>

@@ -6,3 +6,4 @@ dist/
 .env.*.local
 .DS_Store
 client/dev-dist/
+.clever.json
