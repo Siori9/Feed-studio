@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { useMediaQuery, useElementSize } from '@vueuse/core';
 import draggable from 'vuedraggable';
-import { Trash2, Upload, X, Heart, MessageCircle, Send, Bookmark, MoreHorizontal, ChevronLeft, ChevronRight, Pencil, Smile } from 'lucide-vue-next';
+import { Trash2, Upload, X, Heart, MessageCircle, Send, Bookmark, MoreHorizontal, ChevronLeft, ChevronRight, Pencil, Smile, Instagram, Facebook } from 'lucide-vue-next';
 import ImageEditor from '@/components/ImageEditor.vue';
 import FramedVideo from '@/components/FramedVideo.vue';
 import EmojiPicker from 'vue3-emoji-picker';
@@ -82,6 +83,20 @@ const media = ref<EditableMedia[]>([]);
 const uploading = ref(false);
 const saving = ref(false);
 const error = ref('');
+
+// Mobile : titre en tête, aperçu 70 % à gauche, Plateformes + Cadre à droite, reste pleine largeur
+// (réagencement via grid-areas). Sert aussi à raccourcir le libellé du bouton « Publier ».
+const isMobile = useMediaQuery('(max-width: 860px)');
+
+// La carte Visuels comble la colonne la plus courte : sous le Cadre quand l'aperçu est haut
+// (portrait), sous l'aperçu quand la colonne Plateformes+Cadre est plus haute. On mesure les deux
+// hauteurs réelles (la hauteur de l'aperçu dépend du ratio du visuel) et on place Visuels dans la
+// plus courte — ce qui minimise la hauteur totale du bloc.
+const previewRef = ref<HTMLElement | null>(null);
+const sideRef = ref<HTMLElement | null>(null);
+const { height: previewH } = useElementSize(previewRef);
+const { height: sideH } = useElementSize(sideRef);
+const visuelsUnderPreview = computed(() => isMobile.value && sideH.value > previewH.value);
 
 // Cadre « puzzle » (uniquement à la création). 1×1 = publication simple.
 const frame = ref<Frame>(FRAMES[0]);
@@ -733,20 +748,27 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="editor">
-    <div class="editor__form stack">
-    <div class="row">
+  <div class="editor" :class="{ 'ed-vl': visuelsUnderPreview }">
+    <!-- Titre : pleine largeur, au-dessus de tout. -->
+    <div class="editor__title row">
       <h1 style="margin: 0;">{{ isEdit ? 'Modifier' : 'Nouvelle publication' }}</h1>
       <div class="spacer" />
       <button v-if="isEdit" class="btn-danger" @click="destroy"><Trash2 :size="16" /></button>
     </div>
 
-    <!-- Plateformes (choix en premier : conditionne puzzle (IG) / formats (FB)) -->
-    <div class="card">
+    <!-- Colonne de droite (mobile) : Plateformes + Cadre regroupés, alignés en haut à côté de
+         l'aperçu. En desktop, display:contents efface ce conteneur (cartes replacées par zones). -->
+    <div class="editor__side" ref="sideRef">
+    <!-- Plateformes (conditionne puzzle (IG) / formats (FB)) -->
+    <div class="card editor__plat">
       <label>Plateformes</label>
-      <div class="row">
-        <button :class="targets.includes('instagram') ? 'btn-primary' : 'btn-ghost'" @click="toggleTarget('instagram')">Instagram</button>
-        <button :class="targets.includes('facebook') ? 'btn-primary' : 'btn-ghost'" @click="toggleTarget('facebook')">Facebook</button>
+      <div class="row plat-row">
+        <button :class="targets.includes('instagram') ? 'btn-primary' : 'btn-ghost'" @click="toggleTarget('instagram')">
+          <Instagram :size="18" class="plat-ico" /><span class="plat-txt">Instagram</span>
+        </button>
+        <button :class="targets.includes('facebook') ? 'btn-primary' : 'btn-ghost'" @click="toggleTarget('facebook')">
+          <Facebook :size="18" class="plat-ico" /><span class="plat-txt">Facebook</span>
+        </button>
       </div>
       <p v-if="!targets.length" class="muted" style="margin: 0.5rem 0 0; font-size: 0.82rem;">Choisis au moins une plateforme.</p>
       <p v-else-if="hasIG && hasFB" class="muted" style="margin: 0.5rem 0 0; font-size: 0.82rem;">
@@ -754,31 +776,8 @@ onMounted(async () => {
       </p>
     </div>
 
-    <!-- Médias -->
-    <div class="card">
-      <label>{{ isPuzzle
-        ? 'Visuel à découper (1 image — le cadre la répartit sur plusieurs posts)'
-        : 'Visuels (image / vidéo, plusieurs = carrousel — glisse pour réordonner)' }}</label>
-      <draggable v-model="media" item-key="s3Key" class="media-grid" :animation="180">
-        <template #item="{ element: m, index: i }">
-          <div class="media-thumb">
-            <img v-if="m.mediaType === 'image'" :src="m.url" alt="" crossorigin="anonymous" />
-            <video v-else :src="m.url" muted />
-            <button class="media-thumb__del" @click.stop="removeMedia(i)"><X :size="14" /></button>
-          </div>
-        </template>
-        <template #footer>
-          <label class="media-add">
-            <input type="file" accept="image/*,video/mp4,video/quicktime" multiple hidden @change="onFiles" />
-            <Upload :size="20" />
-            <span>{{ uploading ? 'Envoi…' : 'Ajouter' }}</span>
-          </label>
-        </template>
-      </draggable>
-    </div>
-
     <!-- Cadre / puzzle : seulement quand Instagram est ciblé sans Facebook -->
-    <div v-if="canPuzzle" class="card">
+    <div v-if="canPuzzle" class="card editor__cadre">
       <label>Cadre</label>
       <p class="muted" style="margin: 0 0 0.7rem; font-size: 0.84rem;">
         Répartis un même visuel sur plusieurs publications. Chaque tranche devient un post à
@@ -806,7 +805,7 @@ onMounted(async () => {
     </div>
 
     <!-- Format de cadre : seulement quand Facebook est ciblé sans Instagram -->
-    <div v-if="showFormatUI" class="card">
+    <div v-if="showFormatUI" class="card editor__cadre">
       <label>Format</label>
       <p class="muted" style="margin: 0 0 0.7rem; font-size: 0.84rem;">
         Facebook accepte d'autres ratios que la grille Instagram. Choisis le cadre de ta publication.
@@ -835,9 +834,35 @@ onMounted(async () => {
         <span class="muted fmt-current">Actuel : {{ ratioLabel(currentRatio) }}</span>
       </div>
     </div>
+    </div><!-- /side -->
+
+    <!-- Médias -->
+    <div class="card editor__visuels">
+      <label>{{ isMobile
+        ? (isPuzzle ? 'Visuel à découper' : 'Visuels')
+        : (isPuzzle
+          ? 'Visuel à découper (1 image — le cadre la répartit sur plusieurs posts)'
+          : 'Visuels (image / vidéo, plusieurs = carrousel — glisse pour réordonner)') }}</label>
+      <draggable v-model="media" item-key="s3Key" class="media-grid" :animation="180">
+        <template #item="{ element: m, index: i }">
+          <div class="media-thumb">
+            <img v-if="m.mediaType === 'image'" :src="m.url" alt="" crossorigin="anonymous" />
+            <video v-else :src="m.url" muted />
+            <button class="media-thumb__del" @click.stop="removeMedia(i)"><X :size="14" /></button>
+          </div>
+        </template>
+        <template #footer>
+          <label class="media-add">
+            <input type="file" accept="image/*,video/mp4,video/quicktime" multiple hidden @change="onFiles" />
+            <Upload :size="20" />
+            <span>{{ uploading ? 'Envoi…' : 'Ajouter' }}</span>
+          </label>
+        </template>
+      </draggable>
+    </div>
 
     <!-- Légende -->
-    <div class="card">
+    <div class="card editor__legende">
       <div class="cap-head">
         <label style="margin: 0;">Légende <span class="muted">({{ captionCount }} caractères)</span></label>
         <button class="btn-ghost cap-emoji" :class="{ on: emojiPickerOpen }" @click="emojiPickerOpen = !emojiPickerOpen">
@@ -868,7 +893,7 @@ onMounted(async () => {
     </div>
 
     <!-- Cibles + planification -->
-    <div class="card stack">
+    <div class="card stack editor__planif">
       <div v-if="connections.length">
         <label>Compte</label>
         <select v-model="accountId" class="acct-select">
@@ -890,28 +915,28 @@ onMounted(async () => {
       </div>
     </div>
 
+    <!-- Pied : messages + actions (sur une seule ligne ; collé en bas sur mobile). -->
+    <div class="editor__foot">
     <p v-if="error" style="color: var(--danger);">{{ error }}</p>
     <p v-if="publishMsg" class="pub-msg">Échec de publication — {{ publishMsg }}</p>
 
-    <div class="row" style="flex-wrap: wrap;">
+    <div class="row editor__actions">
       <button class="btn-ghost" @click="backToGrid(false)">Annuler</button>
       <div class="spacer" />
       <button class="btn-ghost" :disabled="saving || uploading || publishing" @click="save">
         {{ saving ? 'Enregistrement…' : 'Enregistrer' }}
       </button>
       <button v-if="!isPuzzle" class="btn-primary" :disabled="saving || uploading || publishing" @click="publishNow">
-        <Send :size="16" /> {{ publishing ? 'Publication…' : 'Publier maintenant' }}
+        <Send :size="16" /> {{ publishing ? 'Publication…' : (isMobile ? 'Publier' : 'Publier maintenant') }}
       </button>
       <button v-else class="btn-primary" :disabled="saving || uploading || publishing || !sourceImage" @click="publishPuzzleNow">
-        <Send :size="16" /> {{ publishing ? 'Publication…' : `Publier le puzzle (${frame.rows * frame.cols})` }}
+        <Send :size="16" /> {{ publishing ? 'Publication…' : (isMobile ? `Puzzle (${frame.rows * frame.cols})` : `Publier le puzzle (${frame.rows * frame.cols})`) }}
       </button>
     </div>
     </div>
 
     <!-- Aperçu façon publication Instagram -->
-    <aside class="editor__preview">
-      <p class="editor__preview-label">{{ isPuzzle ? 'Aperçu du cadre' : (hasFB && !hasIG ? 'Aperçu Facebook' : 'Aperçu Instagram') }}</p>
-
+    <aside class="editor__preview" ref="previewRef">
       <!-- Aperçu puzzle : visuel composé (via l'éditeur) réparti sur le cadre -->
       <div v-if="isPuzzle" class="puzzle-prev">
         <div class="puzzle-prev__frame" :style="{ aspectRatio: String(frameAspect) }">
@@ -1031,14 +1056,96 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-/* Deux colonnes : formulaire à gauche, aperçu à droite */
-.editor { display: flex; gap: 2rem; align-items: flex-start; }
-.editor__form { flex: 1; min-width: 0; }
-.editor__preview { flex: none; width: 340px; position: sticky; top: 1rem; }
-.editor__preview-label { font-size: 0.8rem; color: var(--muted); margin: 0 0 0.5rem; }
+/* Desktop : titre pleine largeur en tête, colonne de cartes à gauche, aperçu sticky à droite.
+   Chaque carte a sa propre zone → on réagence librement sur mobile sans changer l'ordre desktop. */
+.editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  grid-template-areas:
+    "title   title"
+    "plat    preview"
+    "visuels preview"
+    "cadre   preview"
+    "legende preview"
+    "planif  preview"
+    "foot    preview";
+  gap: 1rem 2rem;
+  align-items: start;
+}
+.editor__title   { grid-area: title; }
+.editor__plat    { grid-area: plat; }
+.editor__visuels { grid-area: visuels; }
+.editor__cadre   { grid-area: cadre; }
+.editor__legende { grid-area: legende; }
+.editor__planif  { grid-area: planif; }
+.editor__foot    { grid-area: foot; min-width: 0; }
+.editor__preview { grid-area: preview; position: sticky; top: 1rem; }
+/* Desktop : le conteneur latéral s'efface, Plateformes et Cadre reprennent leurs zones propres. */
+.editor__side { display: contents; }
+/* Desktop : boutons plateformes en texte (l'icône n'apparaît qu'en mobile). */
+.plat-ico { display: none; }
+
 @media (max-width: 860px) {
-  .editor { flex-direction: column; }
-  .editor__preview { width: 100%; max-width: 380px; align-self: center; position: static; }
+  /* Titre pleine largeur en haut ; aperçu 70 % à gauche ; Plateformes + Cadre (30 %) à droite ;
+     visuels / légende / planification / actions en pleine largeur dessous. */
+  /* Par défaut (aperçu plus haut) : Visuels comble la colonne de droite, sous le Cadre. */
+  .editor {
+    grid-template-columns: 70% minmax(0, 1fr);
+    grid-template-areas:
+      "title   title"
+      "preview side"
+      "preview visuels"
+      "legende legende"
+      "planif  planif"
+      "foot    foot";
+    gap: 0.6rem;
+  }
+  /* Colonne Plateformes+Cadre plus haute que l'aperçu : Visuels passe sous l'aperçu (à gauche). */
+  .editor.ed-vl {
+    grid-template-areas:
+      "title   title"
+      "preview side"
+      "visuels side"
+      "legende legende"
+      "planif  planif"
+      "foot    foot";
+  }
+  .editor__preview { position: static; align-self: start; }
+  .editor__visuels { align-self: start; }
+  /* Carte Visuels compacte : padding réduit et piste média ajustée à la largeur réelle
+     (sinon la piste de 90px déborde de la colonne étroite et décale le bouton). */
+  .editor__visuels { padding: 0.7rem 0.6rem; }
+  .editor__visuels .media-grid { grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); }
+  /* Bouton « Ajouter » compact : icône + texte en ligne, largeur au contenu, centré. */
+  .editor__visuels .media-add {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    aspect-ratio: auto; min-height: 0; width: auto; justify-self: center;
+    padding: 0.4rem 0.7rem; font-size: 0.72rem;
+  }
+  .editor__visuels .media-add svg { width: 16px; height: 16px; }
+  /* Plateformes + Cadre empilés dans une seule cellule, alignés en haut de l'aperçu. */
+  .editor__side { display: flex; flex-direction: column; gap: 0.6rem; grid-area: side; align-self: start; }
+  /* Colonne de droite étroite (~30 %) : cartes et boutons compacts, descriptions masquées,
+     pour que Plateformes + Cadre tiennent sans élargir la page. */
+  .editor__plat, .editor__cadre { padding: 0.7rem 0.6rem; }
+  .editor__plat .muted, .editor__cadre .muted { display: none; }
+  /* Boutons plateformes en icônes, côte à côte sur une ligne. */
+  .editor__plat .plat-row { flex-direction: row; gap: 0.4rem; }
+  .editor__plat .plat-row button { flex: 1 1 0; min-width: 0; padding: 0.5rem; }
+  .editor__plat .plat-txt { display: none; }
+  .editor__plat .plat-ico { display: inline-flex; }
+  .editor__cadre .frames { gap: 6px; }
+  /* Symbole à gauche, libellé à droite → boutons moins hauts. */
+  .editor__cadre .frame-btn { width: 100%; flex-direction: row; justify-content: center; gap: 8px; padding: 6px 4px; }
+  .editor__cadre .frame-grid { width: 22px; height: 22px; flex: none; }
+  .editor__cadre .frame-label { font-size: 0.72rem; }
+  /* Actions sur une seule ligne, collées en bas de l'écran. */
+  .editor__actions {
+    position: sticky; bottom: 0; z-index: 5; flex-wrap: nowrap;
+    margin: 0.2rem -1rem -1rem; padding: 0.7rem 1rem calc(0.7rem + env(safe-area-inset-bottom));
+    background: var(--bg); border-top: 1px solid var(--border);
+  }
+  .editor__actions button { white-space: nowrap; }
 }
 
 /* Aperçu façon publication Instagram */
@@ -1046,7 +1153,7 @@ onMounted(async () => {
 .ig-post__head { display: flex; align-items: center; gap: 10px; padding: 10px 12px; }
 .ig-post__avatar { width: 34px; height: 34px; border-radius: 999px; overflow: hidden; flex: none; background: linear-gradient(95deg, var(--accent-2), var(--accent)); }
 .ig-post__avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.ig-post__user { font-weight: 600; font-size: 0.88rem; flex: 1; }
+.ig-post__user { font-weight: 600; font-size: 0.88rem; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ig-post__media { position: relative; aspect-ratio: 3 / 4; background: #111; cursor: pointer; }
 .ig-post__media img, .ig-post__media video { width: 100%; height: 100%; object-fit: cover; display: block; }
 .ig-post__edit {
@@ -1076,6 +1183,10 @@ onMounted(async () => {
 .ig-post__nav--next { right: 8px; }
 .ig-post__media:hover .ig-post__nav { opacity: 1; }
 .ig-post__nav:hover { background: rgba(0, 0, 0, 0.55); filter: none; }
+/* Sur écran tactile (pas de survol), on affiche les flèches en permanence. */
+@media (hover: none) {
+  .ig-post__nav { opacity: 1; background: rgba(0, 0, 0, 0.4); }
+}
 .ig-post__actions { display: flex; align-items: center; gap: 14px; padding: 10px 12px 4px; }
 .ig-post__caption { padding: 4px 12px 12px; font-size: 0.85rem; line-height: 1.4; word-break: break-word; white-space: pre-wrap; }
 .ig-post__caption b { font-weight: 600; margin-right: 5px; }

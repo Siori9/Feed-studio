@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useMediaQuery } from '@vueuse/core';
 import { X, RotateCw, RotateCcw, Crop, SlidersHorizontal, ImagePlus, Trash2, ZoomIn, InspectionPanel as FrameIcon, Smile, Film, Play, Pause, Volume2, VolumeX } from 'lucide-vue-next';
 import { useAssetsStore } from '@/stores/assets';
 import { FRAMES, parseRatio, type Frame } from '@/lib/frames';
@@ -92,6 +93,13 @@ const pan = ref({ x: 0, y: 0 });
 const stageW = ref(0);
 const stageH = ref(0);
 const disp = ref(1);
+const stagewrapRef = ref<HTMLElement | null>(null);
+let stageResizeObs: ResizeObserver | null = null;
+// Mobile : un tap dans l'aperçu replie le menu d'outils (pour agrandir l'aperçu). On distingue
+// un vrai tap d'un glissement (repositionnement) via `dragged`.
+const isMobileEditor = useMediaQuery('(max-width: 760px)');
+const toolsCollapsed = ref(false);
+let dragged = false;
 const imgW = computed(() => mediaW.value * baseScale.value * zoom.value);
 const imgH = computed(() => mediaH.value * baseScale.value * zoom.value);
 const frameLeft = computed(() => (stageW.value - fw.value) / 2);
@@ -178,6 +186,7 @@ function makeObjectUrl(blob: Blob): string {
   return url;
 }
 onBeforeUnmount(() => {
+  stageResizeObs?.disconnect();
   for (const u of objectUrls) URL.revokeObjectURL(u);
   objectUrls.clear();
 });
@@ -263,6 +272,12 @@ function applyCustomRatio(): void {
 onMounted(() => {
   assetsStore.fetchAll().catch(() => {});
   setFrameDims();
+  // Re-ajuste l'aperçu quand son conteneur change de taille (rotation, barres du navigateur
+  // mobile, ouverture/fermeture du panneau d'outils) pour qu'il reste visible en entier.
+  if (typeof ResizeObserver !== 'undefined' && stagewrapRef.value) {
+    stageResizeObs = new ResizeObserver(() => fitStage());
+    stageResizeObs.observe(stagewrapRef.value);
+  }
   if (props.recipe) rotation.value = props.recipe.rotation ?? 0;
   if (isVideo.value) return; // la vidéo se charge via la balise <video> (@loadedmetadata → setupVideo)
   original.onload = () => { loaded.value = true; bakeBase(); applyRecipe(); };
@@ -377,10 +392,33 @@ function computeStage(): void {
   // est rogné par la zone ; on le repositionne par glissement.
   stageW.value = fw.value + MARGIN * 2;
   stageH.value = fh.value + MARGIN * 2;
-  // L'aperçu remplit l'espace dispo (colonne gauche) : borné par la largeur de la colonne,
-  // par la hauteur de la fenêtre (modal - head), et par un agrandissement max.
-  const availH = (typeof window !== 'undefined' ? window.innerHeight : 800) * 0.92 - 96;
-  disp.value = Math.min(STAGE_MAXW / stageW.value, availH / stageH.value, STAGE_MAXDISP);
+  fitStage();
+}
+
+/**
+ * Ajuste le facteur d'affichage (disp) pour que l'aperçu tienne ENTIER dans son conteneur.
+ * On mesure la taille interne réelle de `.ie-stagewrap` : ainsi on tient compte du panneau
+ * d'outils qui passe sous l'aperçu en mobile (sinon l'aperçu déborde et est rogné). Repli sur
+ * la fenêtre tant que le conteneur n'est pas mesurable. N'altère ni le zoom ni le déplacement.
+ */
+function fitStage(): void {
+  if (!stageW.value || !stageH.value) return;
+  const el = stagewrapRef.value;
+  let availW: number;
+  let availH: number;
+  if (el && el.clientHeight > 0) {
+    const cs = getComputedStyle(el);
+    const px = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
+    const py = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+    availW = Math.min(STAGE_MAXW, el.clientWidth - px);
+    availH = el.clientHeight - py;
+  } else {
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 900;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+    availW = Math.min(STAGE_MAXW, vw - 68);
+    availH = vh * 0.92 - 96;
+  }
+  disp.value = Math.min(availW / stageW.value, availH / stageH.value, STAGE_MAXDISP);
 }
 
 function bakeBase(): void {
@@ -425,13 +463,35 @@ function drag(e: PointerEvent, onMove: (dx: number, dy: number) => void): void {
   e.preventDefault();
   const sx = e.clientX;
   const sy = e.clientY;
-  const move = (ev: PointerEvent): void => onMove((ev.clientX - sx) / disp.value, (ev.clientY - sy) / disp.value);
+  dragged = false;
+  const move = (ev: PointerEvent): void => {
+    if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) > 6) dragged = true;
+    onMove((ev.clientX - sx) / disp.value, (ev.clientY - sy) / disp.value);
+  };
   const up = (): void => {
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', up);
   };
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', up);
+}
+
+// Début d'interaction dans l'aperçu : on repart d'un « pas de glissement ».
+function onStageDown(): void {
+  dragged = false;
+}
+// Tap dans l'aperçu (mobile) : replie/déplie le menu d'outils pour agrandir l'aperçu. On ignore
+// les glissements (repositionnement) et les taps sur un calque (surimpression / émoji).
+function onStageTap(e: MouseEvent): void {
+  const wasDrag = dragged;
+  dragged = false;
+  if (!isMobileEditor.value || wasDrag) return;
+  if ((e.target as HTMLElement).closest('.ie-ov, .ie-emoji')) return;
+  toolsCollapsed.value = !toolsCollapsed.value;
+}
+// Clic dans le menu réduit : on le rouvre comme initialement (le contrôle cliqué agit quand même).
+function onToolsClick(): void {
+  if (toolsCollapsed.value) toolsCollapsed.value = false;
 }
 
 function onImageDown(e: PointerEvent): void {
@@ -618,14 +678,14 @@ function apply(): void {
 
 <template>
   <div class="ie-backdrop" @click.self="emit('close')">
-    <div class="ie-modal">
+    <div class="ie-modal" :class="{ 'ie--tools-collapsed': toolsCollapsed }">
       <div class="ie-head">
         <strong>{{ isVideo ? 'Éditer la vidéo' : "Modifier l'image" }}</strong>
         <button class="ie-icon" @click="emit('close')"><X :size="18" /></button>
       </div>
 
       <div class="ie-body">
-      <div class="ie-stagewrap">
+      <div class="ie-stagewrap" ref="stagewrapRef" @pointerdown="onStageDown" @click="onStageTap">
         <p v-if="loadError" class="ie-msg">Impossible de charger le média.</p>
         <p v-else-if="!loaded && !isVideo" class="ie-msg">Chargement…</p>
         <div v-else class="ie-stagebox" :style="{ width: stageW * disp + 'px', height: stageH * disp + 'px' }">
@@ -749,7 +809,7 @@ function apply(): void {
         </div>
       </div>
 
-      <div class="ie-side">
+      <div class="ie-side" @click="onToolsClick">
       <!-- Onglets (icônes seules, sur une ligne) -->
       <div class="ie-tabs">
         <button :class="{ on: tab === 'crop' }" title="Cadrer" aria-label="Cadrer" @click="tab = 'crop'"><Crop :size="17" /></button>
@@ -949,12 +1009,14 @@ function apply(): void {
 .ie-backdrop {
   position: fixed; inset: 0; z-index: 100;
   background: rgba(0, 0, 0, 0.7);
-  display: grid; place-items: center;
-  padding: 1rem;
+  display: flex; align-items: center; justify-content: center;
+  /* Zones sûres (encoche / barre d'accueil) pour que le modal reste entièrement atteignable. */
+  padding: max(1rem, env(safe-area-inset-top)) max(0.6rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(0.6rem, env(safe-area-inset-left));
 }
 .ie-modal {
   background: var(--surface); border: 1px solid var(--border);
-  border-radius: 16px; width: 880px; max-width: 100%; max-height: 94vh;
+  /* 94dvh : suit la hauteur visible réelle du navigateur mobile (barres dynamiques). */
+  border-radius: 16px; width: 880px; max-width: 100%; max-height: 94dvh;
   display: flex; flex-direction: column; overflow: hidden;
 }
 .ie-head { display: flex; align-items: center; justify-content: space-between; padding: 0.8rem 1rem; border-bottom: 1px solid var(--border); flex: none; }
@@ -1081,9 +1143,16 @@ function apply(): void {
 
 .ie-foot { display: flex; align-items: center; gap: 0.6rem; padding: 0.8rem 1rem; border-top: 1px solid var(--border); flex: none; }
 
-/* Écrans étroits : on repasse en colonne (aperçu au-dessus des menus). */
+/* Écrans étroits : on repasse en colonne (aperçu au-dessus des menus). Le panneau
+   d'outils est plafonné et défile en interne pour que l'aperçu garde de la place. */
 @media (max-width: 760px) {
+  /* Modal à hauteur pleine : l'aperçu (flex) peut grandir dans l'espace restant au lieu de rester
+     à sa hauteur minimale, tout en restant entièrement visible au-dessus des outils. */
+  .ie-modal { height: 94dvh; }
   .ie-body { flex-direction: column; }
-  .ie-side { width: auto; border-left: none; border-top: 1px solid var(--border); }
+  .ie-side { width: auto; border-left: none; border-top: 1px solid var(--border); max-height: 50dvh; transition: max-height 0.2s ease; }
+  .ie-stagewrap { min-height: 200px; cursor: pointer; }
+  /* Tap dans l'aperçu : menu réduit → l'aperçu s'agrandit (re-fit auto via ResizeObserver). */
+  .ie--tools-collapsed .ie-side { max-height: 22dvh; }
 }
 </style>

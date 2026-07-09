@@ -7,7 +7,7 @@ export interface Frame {
 }
 
 export const FRAMES: Frame[] = [
-  { rows: 1, cols: 1, label: 'Simple' },
+  { rows: 1, cols: 1, label: '1×1' },
   { rows: 1, cols: 2, label: '1×2' },
   { rows: 1, cols: 3, label: '1×3' },
   { rows: 2, cols: 2, label: '2×2' },

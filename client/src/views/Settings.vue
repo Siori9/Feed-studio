@@ -14,16 +14,28 @@ const feed = useFeedStore();
 const assets = useAssetsStore();
 const route = useRoute();
 
-// Menu latéral : sections de la page (la section Membres n'apparaît qu'aux admins).
+// Sections de la page (la section Membres n'apparaît qu'aux admins).
+// `short` = libellé compact pour la barre d'onglets du bas (mode téléphone).
 const sections = computed(() => [
-  { id: 'sec-comptes', label: 'Comptes', icon: Plug },
-  { id: 'sec-connecter', label: 'Connecter un compte', icon: KeyRound },
-  { id: 'sec-rappels', label: 'Rappels', icon: Bell },
-  { id: 'sec-bibliotheque', label: 'Bibliothèque', icon: Frame },
-  ...(auth.user?.role === 'admin' ? [{ id: 'sec-membres', label: 'Membres', icon: Users }] : []),
+  { id: 'sec-comptes', label: 'Comptes', short: 'Comptes', icon: Plug },
+  { id: 'sec-connecter', label: 'Connecter un compte', short: 'Connexion', icon: KeyRound },
+  { id: 'sec-rappels', label: 'Rappels', short: 'Rappels', icon: Bell },
+  { id: 'sec-bibliotheque', label: 'Bibliothèque', short: 'Biblio', icon: Frame },
+  ...(auth.user?.role === 'admin' ? [{ id: 'sec-membres', label: 'Membres', short: 'Membres', icon: Users }] : []),
 ]);
+// Desktop : le menu latéral fait défiler jusqu'à la section.
 function goTo(id: string): void {
   document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+// Onglet actif (mode téléphone). La bascule desktop ⇄ mobile est entièrement gérée
+// en CSS (media query 760px) pour ne dépendre d'aucun timing JS : `matchMedia` au
+// montage n'est pas fiable (notamment en mode appareil de Firefox), alors que la
+// media query CSS reflète toujours la vraie largeur d'affichage.
+const activeSection = ref('sec-comptes');
+function selectSection(id: string): void {
+  activeSection.value = id;
+  window.scrollTo({ top: 0, behavior: 'smooth' }); // repart en haut de la nouvelle section
 }
 
 // Position de repos du menu collant = bas réel du header + padding-top du main.
@@ -189,7 +201,7 @@ const metaStatus = route.query.meta as string | undefined;
     <p v-else-if="metaStatus" class="err">Échec de la connexion Meta. Réessaie.</p>
 
     <!-- Comptes connectés -->
-    <div id="sec-comptes" class="card stack">
+    <div id="sec-comptes" class="card stack" :class="{ 'is-active': activeSection === 'sec-comptes' }">
       <h2><Plug :size="18" /> Comptes</h2>
       <div v-if="accountGroups.length" class="stack" style="gap: 0.8rem;">
         <div
@@ -211,14 +223,18 @@ const metaStatus = route.query.meta as string | undefined;
             <span>@{{ g.instagram.username ?? g.instagram.externalId }}</span>
             <span class="muted">Instagram</span>
             <div class="spacer" />
-            <button class="btn-danger" @click="feed.disconnect(g.instagram.id)">Déconnecter</button>
+            <button class="btn-danger acct__disc" title="Déconnecter" aria-label="Déconnecter" @click="feed.disconnect(g.instagram.id)">
+              <Unlink :size="15" /><span class="acct__disc-txt">Déconnecter</span>
+            </button>
           </div>
           <div v-if="g.facebook" class="acct">
             <Facebook :size="20" />
             <span>{{ g.facebook.username ?? g.facebook.externalId }}</span>
             <span class="muted">Facebook</span>
             <div class="spacer" />
-            <button class="btn-danger" @click="feed.disconnect(g.facebook.id)">Déconnecter</button>
+            <button class="btn-danger acct__disc" title="Déconnecter" aria-label="Déconnecter" @click="feed.disconnect(g.facebook.id)">
+              <Unlink :size="15" /><span class="acct__disc-txt">Déconnecter</span>
+            </button>
           </div>
         </div>
       </div>
@@ -226,7 +242,7 @@ const metaStatus = route.query.meta as string | undefined;
     </div>
 
     <!-- Connecter son compte Pro -->
-    <div id="sec-connecter" class="card stack">
+    <div id="sec-connecter" class="card stack" :class="{ 'is-active': activeSection === 'sec-connecter' }">
       <h2><KeyRound :size="18" /> Connecter mon compte Pro</h2>
       <p class="muted">
         Connecter ton compte Instagram Pro (lié à ta Page Facebook) permet d'afficher ton feed réel
@@ -351,7 +367,7 @@ const metaStatus = route.query.meta as string | undefined;
     </div>
 
     <!-- Notifications -->
-    <div id="sec-rappels" class="card stack">
+    <div id="sec-rappels" class="card stack" :class="{ 'is-active': activeSection === 'sec-rappels' }">
       <h2><Bell :size="18" /> Rappels de publication</h2>
       <p class="muted">Reçois une notification au moment de publier un post planifié.</p>
       <div class="row">
@@ -365,7 +381,7 @@ const metaStatus = route.query.meta as string | undefined;
     </div>
 
     <!-- Bibliothèque (cadres & stickers) -->
-    <div id="sec-bibliotheque" class="card stack">
+    <div id="sec-bibliotheque" class="card stack" :class="{ 'is-active': activeSection === 'sec-bibliotheque' }">
       <h2><Frame :size="18" /> Bibliothèque</h2>
       <p class="muted">Cadres (image plein-format à superposer) et stickers (logos/images libres), réutilisables dans l'éditeur d'image de chaque publication.</p>
 
@@ -415,7 +431,7 @@ const metaStatus = route.query.meta as string | undefined;
     </div>
 
     <!-- Membres (admin) -->
-    <div v-if="auth.user?.role === 'admin'" id="sec-membres" class="card stack">
+    <div v-if="auth.user?.role === 'admin'" id="sec-membres" class="card stack" :class="{ 'is-active': activeSection === 'sec-membres' }">
       <h2>Membres du groupe</h2>
       <div v-for="m in members" :key="m.id" class="row">
         <span>{{ m.displayName }}</span>
@@ -431,6 +447,21 @@ const metaStatus = route.query.meta as string | undefined;
       </div>
     </div>
     </div>
+
+    <!-- Barre d'onglets fixe en bas (mode téléphone) : accès direct aux sections.
+         Masquée en desktop via CSS (@media). -->
+    <nav class="settings__tabbar">
+      <button
+        v-for="s in sections"
+        :key="s.id"
+        class="settings__tab"
+        :class="{ 'settings__tab--on': activeSection === s.id }"
+        @click="selectSection(s.id)"
+      >
+        <component :is="s.icon" :size="20" />
+        <span>{{ s.short }}</span>
+      </button>
+    </nav>
   </div>
 </template>
 
@@ -452,11 +483,61 @@ const metaStatus = route.query.meta as string | undefined;
 .settings__content > .card { scroll-margin-top: var(--nav-top, 5rem); }
 @media (max-width: 760px) {
   .settings { flex-direction: column; }
-  .settings__nav { position: static; width: 100%; }
-  .settings__navlist { flex-direction: row; flex-wrap: wrap; }
+  /* Sur téléphone, le menu latéral est remplacé par la barre d'onglets du bas. */
+  .settings__nav { display: none; }
+  /* Espace pour que la dernière section ne passe pas sous la barre d'onglets fixe. */
+  .settings__content { padding-bottom: calc(4rem + env(safe-area-inset-bottom)); }
+  /* Système d'onglets : une seule section affichée à la fois (l'onglet actif). */
+  .settings__content > .card { display: none; }
+  .settings__content > .card.is-active { display: flex; }
 }
 
-.acct { display: flex; align-items: center; gap: 0.6rem; background: var(--surface-2); padding: 0.6rem 0.8rem; border-radius: 10px; }
+/* La barre d'onglets n'existe qu'en mode téléphone. */
+@media (min-width: 761px) {
+  .settings__tabbar { display: none; }
+}
+
+/* Barre d'onglets fixe en bas (mode téléphone). */
+.settings__tabbar {
+  position: fixed;
+  left: 0; right: 0; bottom: 0;
+  z-index: 20;
+  display: flex;
+  background: rgba(15, 15, 16, 0.97);
+  backdrop-filter: blur(12px);
+  border-top: 1px solid var(--border);
+  box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.35);
+  /* Décalage sous la barre d'accueil / bords arrondis (zones sûres). */
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+.settings__tab {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 0.5rem 0.15rem;
+  background: transparent;
+  border-radius: 0;
+  color: var(--muted); /* les icônes lucide suivent la couleur (currentColor) */
+  font-size: 0.64rem;
+}
+.settings__tab span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings__tab--on { color: var(--text); box-shadow: inset 0 2px 0 var(--accent-2); }
+
+/* flex-wrap : sur écran étroit, le bouton « Déconnecter » passe à la ligne au lieu
+   de déborder hors de la carte. */
+.acct { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem 0.6rem; background: var(--surface-2); padding: 0.6rem 0.8rem; border-radius: 10px; }
+.acct > .btn-danger { margin-left: auto; }
+/* Sur écran étroit (téléphone), « Déconnecter » se réduit à son icône pour tenir
+   sur la ligne sans déborder ni passer à la ligne. */
+@media (max-width: 560px) {
+  .acct__disc-txt { display: none; }
+  .acct__disc { padding: 0.5rem; }
+}
 
 /* Connexion = un compte Instagram + sa Page Facebook reliés (ou un compte seul). */
 .conn { display: flex; flex-direction: column; gap: 0.4rem; padding: 0.6rem; border-radius: 12px; border: 1px solid var(--border, #2a2f3a); }

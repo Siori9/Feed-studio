@@ -32,7 +32,9 @@ function logout(): void {
   display: flex;
   align-items: center;
   gap: 0.4rem;
-  padding: 0.7rem 1rem;
+  /* La barre collée en haut passe sous l'encoche (viewport-fit=cover) : on décale
+     son contenu des zones sûres pour qu'il reste visible et tactile sur mobile. */
+  padding: calc(0.7rem + env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) 0.7rem max(1rem, env(safe-area-inset-left));
   background: rgba(15, 15, 16, 0.85);
   backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--border);

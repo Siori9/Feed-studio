@@ -34,7 +34,9 @@ onMounted(() => auth.fetchMe());
   width: 100%;
   max-width: 960px;
   margin: 0 auto;
-  padding: 1rem 1rem 5rem;
+  /* Marges latérales/bas qui débordent sous l'encoche et la barre d'accueil
+     (viewport-fit=cover) : on garde l'espacement de base, augmenté des zones sûres. */
+  padding: 1rem max(1rem, env(safe-area-inset-right)) calc(5rem + env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
 }
 .app__loading {
   text-align: center;
