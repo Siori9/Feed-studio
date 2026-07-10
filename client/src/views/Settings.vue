@@ -490,19 +490,18 @@ const metaStatus = route.query.meta as string | undefined;
   /* Système d'onglets : une seule section affichée à la fois (l'onglet actif). */
   .settings__content > .card { display: none; }
   .settings__content > .card.is-active { display: flex; }
+  /* La barre d'onglets fixe n'apparaît qu'en mode téléphone. */
+  .settings__tabbar { display: flex; }
 }
 
-/* La barre d'onglets n'existe qu'en mode téléphone. */
-@media (min-width: 761px) {
-  .settings__tabbar { display: none; }
-}
-
-/* Barre d'onglets fixe en bas (mode téléphone). */
+/* Barre d'onglets fixe en bas : masquée par défaut, elle n'apparaît qu'en mode
+   téléphone (media query ci-dessous). Le `display: none` est la valeur de base
+   pour qu'aucune règle desktop ne puisse la ré-afficher par ordre de source. */
 .settings__tabbar {
+  display: none;
   position: fixed;
   left: 0; right: 0; bottom: 0;
   z-index: 20;
-  display: flex;
   background: rgba(15, 15, 16, 0.97);
   backdrop-filter: blur(12px);
   border-top: 1px solid var(--border);
