@@ -1,0 +1,36 @@
+name: Déploiement Clever Cloud
+
+# Déploie automatiquement les deux apps du monorepo à chaque push sur master.
+# Chaque app utilise sa variable APP_FOLDER côté Clever (client / server) pour
+# builder le bon sous-dossier depuis ce même dépôt.
+on:
+  push:
+    branches: [master]
+  # Permet aussi de relancer un déploiement à la main depuis l'onglet Actions.
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    strategy:
+      # On garde les deux déploiements indépendants : si le front échoue,
+      # le back se déploie quand même (et inversement).
+      fail-fast: false
+      matrix:
+        include:
+          - name: client
+            appID: app_5c17c813-6ffe-4f86-bfbe-199b191a9c53
+          - name: server
+            appID: app_5b270f66-2f55-47c4-8d63-b7532b14c74a
+    name: Déploiement ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Historique complet requis par Clever pour le push de déploiement.
+          fetch-depth: 0
+      - uses: 47ng/actions-clever-cloud@v2.0.0
+        with:
+          appID: ${{ matrix.appID }}
+        env:
+          CLEVER_TOKEN: ${{ secrets.CLEVER_TOKEN }}
+          CLEVER_SECRET: ${{ secrets.CLEVER_SECRET }}
