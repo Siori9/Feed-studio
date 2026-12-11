@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, nextTick, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
-import { Instagram, Facebook, Bell, BellOff, Plug, KeyRound, Stethoscope, CheckCircle2, XCircle, BookOpen, Frame, Sticker, Trash2, Link2, Unlink, Users } from 'lucide-vue-next';
+import { Instagram, Facebook, Bell, BellOff, Plug, KeyRound, Stethoscope, CheckCircle2, XCircle, BookOpen, Frame, Sticker, Trash2, Link2, Unlink, Users, AlertTriangle, Clock } from 'lucide-vue-next';
+import { accountHealth } from '@/lib/accountHealth';
 import { useAuthStore } from '@/stores/auth';
 import { useFeedStore } from '@/stores/feed';
 import { useAssetsStore } from '@/stores/assets';
@@ -32,7 +33,13 @@ function goTo(id: string): void {
 // en CSS (media query 760px) pour ne dépendre d'aucun timing JS : `matchMedia` au
 // montage n'est pas fiable (notamment en mode appareil de Firefox), alors que la
 // media query CSS reflète toujours la vraie largeur d'affichage.
-const activeSection = ref('sec-comptes');
+// Arrivée via un lien ciblant une section (ex. bandeau « Reconnecter » → #sec-connecter) :
+// on ouvre directement cet onglet (mobile) et on y fait défiler (desktop).
+const hashSection = route.hash.slice(1);
+const activeSection = ref(sections.value.some((s) => s.id === hashSection) ? hashSection : 'sec-comptes');
+if (hashSection) {
+  onMounted(() => nextTick(() => document.getElementById(hashSection)?.scrollIntoView({ block: 'start' })));
+}
 function selectSection(id: string): void {
   activeSection.value = id;
   window.scrollTo({ top: 0, behavior: 'smooth' }); // repart en haut de la nouvelle section
@@ -222,6 +229,14 @@ const metaStatus = route.query.meta as string | undefined;
             <Instagram :size="20" />
             <span>@{{ g.instagram.username ?? g.instagram.externalId }}</span>
             <span class="muted">Instagram</span>
+            <span
+              v-if="accountHealth(g.instagram).state === 'expired'"
+              class="acct__health acct__health--expired"
+              :title="g.instagram.tokenError ?? undefined"
+            ><AlertTriangle :size="13" /> Connexion expirée</span>
+            <span v-else-if="accountHealth(g.instagram).state === 'expiring'" class="acct__health acct__health--expiring">
+              <Clock :size="13" /> Expire bientôt
+            </span>
             <div class="spacer" />
             <button class="btn-danger acct__disc" title="Déconnecter" aria-label="Déconnecter" @click="feed.disconnect(g.instagram.id)">
               <Unlink :size="15" /><span class="acct__disc-txt">Déconnecter</span>
@@ -231,6 +246,14 @@ const metaStatus = route.query.meta as string | undefined;
             <Facebook :size="20" />
             <span>{{ g.facebook.username ?? g.facebook.externalId }}</span>
             <span class="muted">Facebook</span>
+            <span
+              v-if="accountHealth(g.facebook).state === 'expired'"
+              class="acct__health acct__health--expired"
+              :title="g.facebook.tokenError ?? undefined"
+            ><AlertTriangle :size="13" /> Connexion expirée</span>
+            <span v-else-if="accountHealth(g.facebook).state === 'expiring'" class="acct__health acct__health--expiring">
+              <Clock :size="13" /> Expire bientôt
+            </span>
             <div class="spacer" />
             <button class="btn-danger acct__disc" title="Déconnecter" aria-label="Déconnecter" @click="feed.disconnect(g.facebook.id)">
               <Unlink :size="15" /><span class="acct__disc-txt">Déconnecter</span>
@@ -556,6 +579,12 @@ const metaStatus = route.query.meta as string | undefined;
   border-left: 2px solid var(--accent-2, #6366f1);
 }
 .ok { color: #22c55e; }
+.acct__health {
+  display: inline-flex; align-items: center; gap: 0.25rem;
+  font-size: 0.75rem; font-weight: 600; padding: 0.15rem 0.5rem; border-radius: 999px;
+}
+.acct__health--expired { color: var(--danger); background: rgba(239, 68, 68, 0.15); }
+.acct__health--expiring { color: #f59e0b; background: rgba(245, 158, 11, 0.15); }
 .err { color: var(--danger); }
 
 .diag {

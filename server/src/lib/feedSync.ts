@@ -1,7 +1,8 @@
 import { query } from '../db/pool.js';
 import { decryptSecret } from './crypto.js';
 import { deleteObject, mirrorRemoteToCellar } from './s3.js';
-import { fetchFacebookPosts, fetchInstagramMedia, fetchInstagramProfile, type RawMedia } from './meta.js';
+import { fetchFacebookPosts, fetchInstagramMedia, fetchInstagramProfile, fetchTokenExpiry, type RawMedia } from './meta.js';
+import { recordTokenFailure, recordTokenSuccess } from './tokenHealth.js';
 
 interface AccountRow {
   id: string;
@@ -99,11 +100,30 @@ async function pruneCache(accountId: string, keepIds: string[]): Promise<void> {
   }
 }
 
-/** Rafraîchit le cache d'UN compte connecté. Renvoie le nb de médias. */
+/**
+ * Rafraîchit le cache d'UN compte connecté. Renvoie le nb de médias.
+ * Met aussi à jour la santé de la connexion : erreur de jeton mémorisée en cas d'échec,
+ * effacée et date d'expiration réelle relue en cas de succès.
+ */
 export async function syncAccount(account: AccountRow): Promise<number> {
   if (!account.access_token) return 0;
   const token = decryptSecret(account.access_token);
+  let count: number;
+  try {
+    count = await syncWithToken(account, token);
+  } catch (err) {
+    await recordTokenFailure(account.id, err);
+    throw err;
+  }
+  await recordTokenSuccess(account.id);
+  const expiry = await fetchTokenExpiry(token);
+  if (expiry !== undefined) {
+    await query('UPDATE social_accounts SET token_expires_at = $2 WHERE id = $1', [account.id, expiry]);
+  }
+  return count;
+}
 
+async function syncWithToken(account: AccountRow, token: string): Promise<number> {
   if (account.platform === 'instagram') {
     await refreshProfilePic(account, token);
     const media = await fetchInstagramMedia(account.external_id, token);

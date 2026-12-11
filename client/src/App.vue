@@ -4,6 +4,7 @@ import { RouterView, useRoute } from 'vue-router';
 import { computed } from 'vue';
 import { useAuthStore } from '@/stores/auth';
 import NavBar from '@/components/NavBar.vue';
+import AccountAlert from '@/components/AccountAlert.vue';
 
 const auth = useAuthStore();
 const route = useRoute();
@@ -17,6 +18,7 @@ onMounted(() => auth.fetchMe());
   <div class="app">
     <NavBar v-if="showNav" />
     <main class="app__main">
+      <AccountAlert v-if="showNav && auth.ready" />
       <RouterView v-if="auth.ready || route.meta.public" />
       <div v-else class="app__loading">Chargement…</div>
     </main>

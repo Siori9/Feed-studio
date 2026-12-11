@@ -30,7 +30,7 @@ async function storeConnection(conn: MetaConnection, userId: string): Promise<vo
                    username = EXCLUDED.username, page_id = EXCLUDED.page_id, kind = 'connected',
                    full_name = EXCLUDED.full_name, profile_pic_url = EXCLUDED.profile_pic_url,
                    followers_count = EXCLUDED.followers_count, media_count = EXCLUDED.media_count,
-                   biography = EXCLUDED.biography,
+                   biography = EXCLUDED.biography, token_error = NULL, token_error_at = NULL,
                    profile_pic_s3_key = COALESCE(EXCLUDED.profile_pic_s3_key, social_accounts.profile_pic_s3_key)`,
     [
       conn.igUserId, conn.pageId, conn.igUsername, encToken, conn.expiresAt, userId,
@@ -42,7 +42,7 @@ async function storeConnection(conn: MetaConnection, userId: string): Promise<vo
      VALUES ('facebook', $1, $1, $2, $3, $4, $5, 'connected')
      ON CONFLICT (platform, external_id)
      DO UPDATE SET access_token = EXCLUDED.access_token, token_expires_at = EXCLUDED.token_expires_at,
-                   username = EXCLUDED.username, kind = 'connected'`,
+                   username = EXCLUDED.username, kind = 'connected', token_error = NULL, token_error_at = NULL`,
     [conn.pageId, conn.pageName, encToken, conn.expiresAt, userId],
   );
 }

@@ -174,6 +174,9 @@ export interface SocialAccount {
   mediaCount: number | null;
   biography: string | null;
   source: DiscoverySource | null;
+  /** Dernière erreur de jeton constatée (expiré, révoqué…) — null si la connexion fonctionne. */
+  tokenError: string | null;
+  tokenErrorAt: string | null;
 }
 
 /** Résultat du diagnostic d'un jeton Meta collé. */

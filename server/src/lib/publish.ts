@@ -1,6 +1,7 @@
 import { query } from '../db/pool.js';
 import { presignDownload } from './s3.js';
 import { decryptSecret } from './crypto.js';
+import { recordTokenFailure, recordTokenSuccess } from './tokenHealth.js';
 import { publishFacebookMedia, publishInstagram, type PublishMedia } from './meta.js';
 import { composeParamsFromRecipe, composeVideo, extractFrameJpeg } from './composeVideo.js';
 import type { EditRecipe, Platform } from '../../../shared/types.js';
@@ -80,13 +81,13 @@ export async function publishPost(id: string): Promise<PublishOutcome> {
     // Sinon (post sans compte explicite) : dernier compte connecté de la plateforme.
     const { rows } = boundPageId
       ? await query(
-          `SELECT external_id, access_token FROM social_accounts
+          `SELECT id, external_id, access_token FROM social_accounts
            WHERE platform = $1 AND page_id = $2 AND kind = 'connected' AND access_token IS NOT NULL
            ORDER BY created_at DESC LIMIT 1`,
           [platform, boundPageId],
         )
       : await query(
-          `SELECT external_id, access_token FROM social_accounts
+          `SELECT id, external_id, access_token FROM social_accounts
            WHERE platform = $1 AND kind = 'connected' AND access_token IS NOT NULL
            ORDER BY created_at DESC LIMIT 1`,
           [platform],
@@ -103,7 +104,9 @@ export async function publishPost(id: string): Promise<PublishOutcome> {
         ? await publishInstagram(extId, token, mediaItems, caption)
         : await publishFacebookMedia(extId, token, mediaItems, caption);
       results.push({ platform, ok: true, id: mid });
+      await recordTokenSuccess(acc.id as string);
     } catch (err) {
+      await recordTokenFailure(acc.id as string, err);
       results.push({ platform, ok: false, error: (err as Error).message });
     }
   }

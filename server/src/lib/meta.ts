@@ -65,13 +65,66 @@ export async function fetchInstagramProfile(igUserId: string, token: string): Pr
   };
 }
 
+/**
+ * Erreur renvoyée par la Graph API, avec son code Meta : permet de distinguer un jeton
+ * mort (expiré, révoqué, app supprimée…) d'une erreur passagère ou de permission.
+ */
+export class GraphApiError extends Error {
+  constructor(message: string, readonly code?: number, readonly subcode?: number, readonly type?: string) {
+    super(`Graph API: ${message}`);
+    this.name = 'GraphApiError';
+  }
+}
+
+type GraphErrorBody = { error?: { message?: string; code?: number; error_subcode?: number; type?: string } };
+
+function graphError(json: unknown, fallback: string): GraphApiError {
+  const e = (json as GraphErrorBody).error;
+  return new GraphApiError(e?.message ?? fallback, e?.code, e?.error_subcode, e?.type);
+}
+
+/**
+ * Vrai si l'erreur signifie que le jeton n'est plus utilisable et qu'il faut reconnecter
+ * le compte : 190 (jeton invalide/expiré/révoqué), 102 (session), 101 (app invalide ou
+ * supprimée). Les erreurs de permission (10, 200…) ou de quota ne comptent pas.
+ */
+export function isTokenError(err: unknown): err is GraphApiError {
+  if (!(err instanceof GraphApiError)) return false;
+  if (err.code === 190 || err.code === 102 || err.code === 101) return true;
+  return err.type === 'OAuthException'
+    && /access token|session has (expired|been invalidated)|validating application/i.test(err.message);
+}
+
+/**
+ * Date d'expiration réelle d'un jeton, lue via debug_token (nécessite l'app Meta configurée).
+ * null = n'expire jamais (cas des jetons de Page issus d'un jeton longue durée),
+ * undefined = inconnue (app non configurée, jeton d'une autre app, erreur…).
+ */
+export async function fetchTokenExpiry(token: string): Promise<Date | null | undefined> {
+  if (!env.meta.appId || !env.meta.appSecret) return undefined;
+  try {
+    const r = await graphGet<{ data?: { is_valid?: boolean; expires_at?: number; data_access_expires_at?: number } }>(
+      'debug_token',
+      { input_token: token, access_token: `${env.meta.appId}|${env.meta.appSecret}` },
+    );
+    const d = r.data;
+    if (!d?.is_valid) return undefined; // l'invalidité est détectée par les vrais appels, pas ici
+    // expires_at = 0 → jeton permanent. On retient aussi la fin d'accès aux données (~90 j),
+    // au-delà de laquelle Meta refuse les lectures même avec un jeton « permanent ».
+    const candidates = [d.expires_at, d.data_access_expires_at].filter((t): t is number => !!t && t > 0);
+    return candidates.length ? new Date(Math.min(...candidates) * 1000) : null;
+  } catch {
+    return undefined;
+  }
+}
+
 async function graphGet<T>(path: string, params: Record<string, string>): Promise<T> {
   const url = new URL(GRAPH(path));
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
   const res = await fetch(url);
   const json = (await res.json()) as T & { error?: { message: string } };
   if (!res.ok || (json as { error?: unknown }).error) {
-    throw new Error(`Graph API: ${(json as { error?: { message: string } }).error?.message ?? res.statusText}`);
+    throw graphError(json, res.statusText);
   }
   return json;
 }
@@ -82,7 +135,7 @@ async function graphPost<T>(path: string, params: Record<string, string>): Promi
   const res = await fetch(GRAPH(path), { method: 'POST', body });
   const json = (await res.json()) as T & { error?: { message: string } };
   if (!res.ok || (json as { error?: unknown }).error) {
-    throw new Error(`Graph API: ${(json as { error?: { message: string } }).error?.message ?? res.statusText}`);
+    throw graphError(json, res.statusText);
   }
   return json;
 }
@@ -101,7 +154,7 @@ async function graphPostMultipart<T>(
   const res = await fetch(GRAPH(path), { method: 'POST', body: form });
   const json = (await res.json()) as T & { error?: { message: string } };
   if (!res.ok || (json as { error?: unknown }).error) {
-    throw new Error(`Graph API: ${(json as { error?: { message: string } }).error?.message ?? res.statusText}`);
+    throw graphError(json, res.statusText);
   }
   return json;
 }

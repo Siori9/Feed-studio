@@ -76,6 +76,8 @@ export function mapAccount(r: Record<string, unknown>): SocialAccount {
     mediaCount: (r.media_count as number) ?? null,
     biography: (r.biography as string) ?? null,
     source: (r.source as SocialAccount['source']) ?? null,
+    tokenError: (r.token_error as string) ?? null,
+    tokenErrorAt: r.token_error_at ? (r.token_error_at as Date).toISOString() : null,
   };
 }
 
