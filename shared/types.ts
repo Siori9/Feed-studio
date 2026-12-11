@@ -148,7 +148,12 @@ export interface PublishedItem {
   permalink: string | null;
   caption: string | null;
   postedAt: string;
+  /** Date d'épinglage en tête du profil (indiqué dans l'app) — null si non épinglé. */
+  pinnedAt: string | null;
 }
+
+/** Nombre maximal de publications épinglées sur un profil Instagram. */
+export const MAX_PINNED_POSTS = 3;
 
 /** Cellule de la grille : soit un post planifié, soit un post déjà publié (figé). */
 export type GridCell =

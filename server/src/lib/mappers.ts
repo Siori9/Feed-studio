@@ -92,5 +92,6 @@ export function mapPublished(r: Record<string, unknown>, platform: PublishedItem
     permalink: (r.permalink as string) ?? null,
     caption: (r.caption as string) ?? null,
     postedAt: (r.posted_at as Date).toISOString(),
+    pinnedAt: r.pinned_at ? (r.pinned_at as Date).toISOString() : null,
   };
 }

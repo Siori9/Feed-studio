@@ -5,12 +5,12 @@ import draggable from 'vuedraggable';
 import {
   RefreshCw, Plus, Clock,
   ChevronDown, Menu, AtSign, Home, Search, Send, Clapperboard,
-  ThumbsUp, MessageCircle, Share2, MoreHorizontal, Globe, Users, Bell, PlaySquare,
+  ThumbsUp, MessageCircle, Share2, MoreHorizontal, Globe, Users, Bell, PlaySquare, Pin, PinOff,
 } from 'lucide-vue-next';
 import { usePostsStore } from '@/stores/posts';
 import { useFeedStore } from '@/stores/feed';
 import FramedVideo from '@/components/FramedVideo.vue';
-import type { Platform, Post, PublishedItem, SocialAccount } from '@shared/types';
+import { MAX_PINNED_POSTS, type Platform, type Post, type PublishedItem, type SocialAccount } from '@shared/types';
 
 const postsStore = usePostsStore();
 const feedStore = useFeedStore();
@@ -78,20 +78,60 @@ function tilesToIds(tiles: Tile[]): string[] {
   return tiles.flatMap((t) => (t.kind === 'group' ? t.posts.map((p) => p.id) : [t.post.id]));
 }
 
-// Grille continue : brouillons (À venir, draggables) puis publiés (figés), du plus récent au plus ancien.
+// Grille continue, dans l'ordre du vrai profil Instagram : publications épinglées (figées, le
+// dernier épinglé en tête), puis brouillons (À venir, draggables), puis publiés (figés), du plus
+// récent au plus ancien. Un nouveau post s'insère sous les épinglés, comme sur Instagram.
 type GridCell = Tile | { key: string; kind: 'published'; pub: PublishedItem };
+
+// L'épinglage n'existe que sur la grille Instagram (Facebook n'en tient pas compte ici).
+const pinnedItems = computed(() =>
+  platform.value !== 'instagram'
+    ? []
+    : publishedItems.value
+        .filter((i) => i.pinnedAt)
+        .sort((a, b) => (b.pinnedAt ?? '').localeCompare(a.pinnedAt ?? '')),
+);
+const unpinnedItems = computed(() =>
+  platform.value !== 'instagram'
+    ? publishedItems.value
+    : publishedItems.value
+        .filter((i) => !i.pinnedAt)
+        .sort((a, b) => b.postedAt.localeCompare(a.postedAt)),
+);
+const toPublishedCell = (i: PublishedItem): GridCell => ({ key: i.id, kind: 'published', pub: i });
 
 const gridItems = ref<GridCell[]>([]);
 watch(
-  [planned, publishedItems],
+  [planned, pinnedItems, unpinnedItems],
   () => {
     gridItems.value = [
+      ...pinnedItems.value.map(toPublishedCell),
       ...buildTiles(planned.value),
-      ...publishedItems.value.map((i) => ({ key: i.id, kind: 'published' as const, pub: i })),
+      ...unpinnedItems.value.map(toPublishedCell),
     ];
   },
   { immediate: true },
 );
+
+// Épingler / désépingler une publication (max 3, comme Instagram).
+const pinBusy = ref<string | null>(null);
+async function togglePin(item: PublishedItem): Promise<void> {
+  if (pinBusy.value) return;
+  const pin = !item.pinnedAt;
+  if (pin && pinnedItems.value.length >= MAX_PINNED_POSTS) {
+    loadError.value = `Instagram n'autorise que ${MAX_PINNED_POSTS} publications épinglées : désépingles-en une d'abord.`;
+    return;
+  }
+  pinBusy.value = item.id;
+  loadError.value = '';
+  try {
+    await feedStore.setPinned(item.id, pin);
+  } catch (err) {
+    loadError.value = (err as Error).message;
+  } finally {
+    pinBusy.value = null;
+  }
+}
 
 // Empêche de déplacer un post publié, ou d'insérer un brouillon dans la zone publiée.
 function onMove(evt: { draggedContext: { element: GridCell }; relatedContext: { element: GridCell | null } }): boolean {
@@ -430,6 +470,19 @@ onMounted(async () => {
                   muted autoplay loop playsinline preload="metadata"
                 />
                 <img v-else :src="element.pub.thumbnailUrl ?? element.pub.mediaUrl" alt="" referrerpolicy="no-referrer" />
+                <button
+                  v-if="platform === 'instagram'"
+                  type="button"
+                  class="cell__pin"
+                  :class="{ 'cell__pin--on': element.pub.pinnedAt }"
+                  :disabled="pinBusy === element.pub.id"
+                  :title="element.pub.pinnedAt ? 'Désépingler' : 'Épingler en haut du profil'"
+                  :aria-label="element.pub.pinnedAt ? 'Désépingler' : 'Épingler en haut du profil'"
+                  @click.prevent.stop="togglePin(element.pub)"
+                >
+                  <PinOff v-if="element.pub.pinnedAt" class="cell__pin-off" :size="14" />
+                  <Pin :class="{ 'cell__pin-on': element.pub.pinnedAt }" :size="14" />
+                </button>
               </a>
             </template>
           </draggable>
@@ -806,6 +859,22 @@ onMounted(async () => {
   background: rgba(0, 0, 0, 0.7); color: #fff;
   font-size: 0.66rem; padding: 2px 6px; border-radius: 6px;
 }
+.cell__pin {
+  position: absolute; top: 4px; right: 4px; z-index: 2;
+  display: grid; place-items: center; padding: 5px;
+  background: rgba(0, 0, 0, 0.55); color: #fff; border-radius: 999px;
+  opacity: 0; transition: opacity 0.15s;
+}
+.cell--published:hover .cell__pin, .cell__pin:focus-visible { opacity: 1; }
+/* Épinglé : icône toujours visible, comme le pictogramme d'Instagram. */
+.cell__pin--on { opacity: 1; background: transparent; filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.8)); }
+.cell__pin--on:hover { background: rgba(0, 0, 0, 0.55); filter: none; }
+.cell__pin-off { display: none; }
+.cell__pin--on:hover .cell__pin-off { display: block; }
+.cell__pin--on:hover .cell__pin-on { display: none; }
+.cell__pin-on { fill: currentColor; }
+/* Écrans tactiles (pas de survol) : bouton discret mais toujours accessible. */
+@media (hover: none) { .cell__pin { opacity: 0.75; } .cell__pin--on { opacity: 1; } }
 .cell__count { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,0.7); color: #fff; font-size: 0.66rem; padding: 1px 5px; border-radius: 6px; }
 .spin { animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }

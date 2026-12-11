@@ -3,7 +3,7 @@ import { query } from '../db/pool.js';
 import { syncAccountAndLinkedById } from '../lib/feedSync.js';
 import { mapPublished } from '../lib/mappers.js';
 import { presignDownload } from '../lib/s3.js';
-import type { Platform } from '../../../shared/types.js';
+import { MAX_PINNED_POSTS, type Platform } from '../../../shared/types.js';
 
 /** Médias en cache pour un compte précis (ou le 1er compte de la plateforme si non précisé). */
 async function resolveAccountId(platform: Platform, accountId?: string): Promise<string | null> {
@@ -36,8 +36,9 @@ export async function feedRoutes(app: FastifyInstance): Promise<void> {
         }
       }
 
+      // Épinglés d'abord (dernier épinglé en tête, comme Instagram), puis du plus récent au plus ancien.
       const { rows } = await query(
-        'SELECT * FROM published_cache WHERE account_id = $1 ORDER BY posted_at DESC',
+        'SELECT * FROM published_cache WHERE account_id = $1 ORDER BY pinned_at DESC NULLS LAST, posted_at DESC',
         [accountId],
       );
       // On sert l'URL Cellar présignée (stable) quand le média a été mis en miroir ;
@@ -58,4 +59,29 @@ export async function feedRoutes(app: FastifyInstance): Promise<void> {
       );
     },
   );
+
+  // PUT /feed/items/:id/pin — épingle / désépingle une publication dans l'aperçu du feed.
+  // Instagram limite à 3 épinglés par profil : au-delà, on refuse (il faut d'abord en retirer un).
+  app.put<{ Params: { id: string }; Body: { pinned?: boolean } }>('/feed/items/:id/pin', async (req, reply) => {
+    const pinned = req.body?.pinned === true;
+    const { rows } = await query('SELECT account_id, pinned_at FROM published_cache WHERE id = $1', [req.params.id]);
+    const item = rows[0];
+    if (!item) return reply.code(404).send({ error: 'Publication introuvable' });
+
+    if (pinned && !item.pinned_at) {
+      const { rows: c } = await query(
+        'SELECT count(*)::int AS n FROM published_cache WHERE account_id = $1 AND pinned_at IS NOT NULL',
+        [item.account_id],
+      );
+      if ((c[0].n as number) >= MAX_PINNED_POSTS) {
+        return reply.code(409).send({
+          error: `Instagram n'autorise que ${MAX_PINNED_POSTS} publications épinglées : désépingles-en une d'abord.`,
+        });
+      }
+      await query('UPDATE published_cache SET pinned_at = now() WHERE id = $1', [req.params.id]);
+    } else if (!pinned) {
+      await query('UPDATE published_cache SET pinned_at = NULL WHERE id = $1', [req.params.id]);
+    }
+    return reply.code(204).send();
+  });
 }

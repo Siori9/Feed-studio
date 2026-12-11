@@ -43,6 +43,13 @@ export const useFeedStore = defineStore('feed', () => {
     }
   }
 
+  /** Épingle / désépingle une publication dans l'aperçu (mise à jour locale + serveur). */
+  async function setPinned(itemId: string, pinned: boolean): Promise<void> {
+    await api.put(`/feed/items/${itemId}/pin`, { pinned });
+    const item = published.value.find((i) => i.id === itemId);
+    if (item) item.pinnedAt = pinned ? new Date().toISOString() : null;
+  }
+
   async function startMetaOAuth(): Promise<void> {
     const { url } = await api.get<{ url: string }>('/accounts/oauth/start');
     window.location.href = url;
@@ -67,6 +74,6 @@ export const useFeedStore = defineStore('feed', () => {
 
   return {
     published, accounts, loading, lastPlatform, lastAccountId, setSelection,
-    fetchAccounts, fetchFeed, startMetaOAuth, connectWithToken, diagnoseToken, disconnect,
+    fetchAccounts, fetchFeed, setPinned, startMetaOAuth, connectWithToken, diagnoseToken, disconnect,
   };
 });
