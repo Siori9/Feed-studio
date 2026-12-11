@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { onMounted } from 'vue';
+import { onBeforeUnmount, onMounted } from 'vue';
 import { RouterView, useRoute } from 'vue-router';
 import { computed } from 'vue';
 import { useAuthStore } from '@/stores/auth';
+import { usePostsStore } from '@/stores/posts';
+import { useFeedStore } from '@/stores/feed';
+import { useAssetsStore } from '@/stores/assets';
 import NavBar from '@/components/NavBar.vue';
 import AccountAlert from '@/components/AccountAlert.vue';
 
@@ -12,6 +15,26 @@ const route = useRoute();
 const showNav = computed(() => route.meta.public !== true && !!auth.user);
 
 onMounted(() => auth.fetchMe());
+
+// Retour sur l'app (onglet ou PWA restés ouverts longtemps) : les URL des médias sont
+// temporaires (12 h côté serveur). Au-delà de 6 h sans rechargement, on recharge tout ce qui
+// affiche des médias (posts, feed publié, avatars, bibliothèque), sinon vidéos noires / cases grises.
+const STALE_AFTER_MS = 6 * 3600_000;
+const postsStore = usePostsStore();
+const feedStore = useFeedStore();
+const assetsStore = useAssetsStore();
+let lastRefresh = Date.now();
+function onVisible(): void {
+  if (document.visibilityState !== 'visible' || !auth.user) return;
+  if (Date.now() - lastRefresh < STALE_AFTER_MS) return;
+  lastRefresh = Date.now();
+  const tasks: Promise<unknown>[] = [postsStore.fetchAll(), feedStore.fetchAccounts()];
+  if (feedStore.lastAccountId) tasks.push(feedStore.fetchFeed(feedStore.lastPlatform, feedStore.lastAccountId));
+  if (assetsStore.loaded) tasks.push(assetsStore.fetchAll(true));
+  Promise.allSettled(tasks);
+}
+onMounted(() => document.addEventListener('visibilitychange', onVisible));
+onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisible));
 </script>
 
 <template>

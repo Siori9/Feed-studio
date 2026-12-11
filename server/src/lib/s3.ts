@@ -34,8 +34,16 @@ export async function presignUpload(contentType: string): Promise<{ uploadUrl: s
   return { uploadUrl, s3Key };
 }
 
+/**
+ * Durée de validité des URL d'affichage. L'app reste souvent ouverte longtemps (PWA, onglet) :
+ * avec 1 h, les vidéos devenaient noires (Firefox redemande la vidéo par morceaux et se voit
+ * refuser l'URL expirée), alors que les images restaient visibles grâce au cache. 12 h couvre
+ * une journée ; au-delà, le client recharge les posts au retour sur l'app.
+ */
+export const DISPLAY_URL_TTL_SECONDS = 12 * 3600;
+
 /** URL présignée GET pour afficher un média (bucket privé). */
-export async function presignDownload(s3Key: string, expiresIn = 3600): Promise<string> {
+export async function presignDownload(s3Key: string, expiresIn = DISPLAY_URL_TTL_SECONDS): Promise<string> {
   const cmd = new GetObjectCommand({ Bucket: env.cellar.bucket, Key: s3Key });
   return getSignedUrl(client, cmd, { expiresIn });
 }
