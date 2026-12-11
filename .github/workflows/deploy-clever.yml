@@ -31,6 +31,9 @@ jobs:
       - uses: 47ng/actions-clever-cloud@v2.0.0
         with:
           appID: ${{ matrix.appID }}
+          # L'historique git a déjà été réécrit une fois : sans force, Clever refuse le push
+          # (non fast-forward) et le déploiement échoue.
+          force: true
         env:
           CLEVER_TOKEN: ${{ secrets.CLEVER_TOKEN }}
           CLEVER_SECRET: ${{ secrets.CLEVER_SECRET }}
