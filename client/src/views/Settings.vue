@@ -246,8 +246,9 @@ const metaStatus = route.query.meta as string | undefined;
       <h2><KeyRound :size="18" /> Connecter mon compte Pro</h2>
       <p class="muted">
         Connecter ton compte Instagram Pro (lié à ta Page Facebook) permet d'afficher ton feed réel
-        dans la grille. Colle un jeton d'accès longue durée (généré depuis le tableau de bord Meta /
-        Graph API Explorer), ou utilise le bouton OAuth.
+        dans la grille et de publier. Colle un jeton d'accès longue durée (généré depuis le tableau
+        de bord Meta / Graph API Explorer). Pour renouveler un jeton expiré, colle simplement le
+        nouveau : inutile de déconnecter le compte avant.
       </p>
 
       <details class="doc">
@@ -271,8 +272,8 @@ const metaStatus = route.query.meta as string | undefined;
             <li>
               À l'écran <strong>« Cas d'utilisation »</strong> (ce que ton app doit faire), coche dès maintenant :
               <ul>
-                <li><strong>« Gérer les messages et les contenus sur Instagram »</strong> (API Instagram) → apporte <code>instagram_basic</code>.</li>
-                <li><strong>« Tout gérer sur votre Page »</strong> (API Pages) → apporte <code>pages_read_engagement</code> et <code>pages_show_list</code>.</li>
+                <li><strong>« Gérer les messages et les contenus sur Instagram »</strong> (API Instagram) → apporte <code>instagram_basic</code> et <code>instagram_content_publish</code>.</li>
+                <li><strong>« Tout gérer sur votre Page »</strong> (API Pages) → apporte <code>pages_read_engagement</code>, <code>pages_show_list</code> et <code>pages_manage_posts</code>.</li>
               </ul>
               Les choisir ici pré-charge les bonnes permissions et t'évite de devoir les activer après coup (étape 2).
             </li>
@@ -281,8 +282,9 @@ const metaStatus = route.query.meta as string | undefined;
 
           <h4>2 · Activer les permissions via les « Cas d'utilisation » (une seule fois)</h4>
           <p class="doc__note">
-            ⚠️ Étape la plus oubliée. Les permissions <code>instagram_basic</code> et
-            <code>pages_read_engagement</code> <strong>n'apparaissent dans l'Explorateur que si elles
+            ⚠️ Étape la plus oubliée. Les permissions <code>instagram_basic</code>,
+            <code>instagram_content_publish</code>, <code>pages_read_engagement</code> et
+            <code>pages_manage_posts</code> <strong>n'apparaissent dans l'Explorateur que si elles
             sont activées dans les cas d'utilisation de l'app</strong>. Sans ça, le menu « Ajouter une
             autorisation » ne proposera que <code>pages_show_list</code> et <code>business_management</code>.
             <br />(L'interface Meta récente a remplacé les anciens « Produits » par des
@@ -293,12 +295,13 @@ const metaStatus = route.query.meta as string | undefined;
             <li>
               Sur <strong>« Gérer les messages et les contenus sur Instagram »</strong> → clique
               <strong>Personnaliser</strong> → onglet <strong>Autorisations</strong> → active
-              <code>instagram_basic</code>.
+              <code>instagram_basic</code> et <code>instagram_content_publish</code> (publication).
             </li>
             <li>
               Sur <strong>« Tout gérer sur votre Page »</strong> → <strong>Personnaliser</strong> →
               <strong>Autorisations</strong> → active <code>pages_read_engagement</code>
-              (la variante <em>read</em>, pas <code>pages_manage_engagement</code>). Si tu vois
+              (la variante <em>read</em>, pas <code>pages_manage_engagement</code>) et
+              <code>pages_manage_posts</code> (publication sur la Page). Si tu vois
               <code>pages_read_user_content</code>, <strong>retire-la</strong> : elle est obsolète et
               bloquera la génération du jeton.
             </li>
@@ -310,7 +313,7 @@ const metaStatus = route.query.meta as string | undefined;
             <li>Ouvre l'<a href="https://developers.facebook.com/tools/explorer" target="_blank" rel="noopener">Explorateur de l'API Graph</a> (recharge la page si tu viens d'activer les permissions).</li>
             <li><strong>Application Meta</strong> : sélectionne ton app.</li>
             <li>Choisis <strong>Jeton d'accès utilisateur</strong>.</li>
-            <li>Dans <strong>Autorisations</strong>, garde <strong>exactement ces quatre</strong> et rien d'autre : <code>instagram_basic</code>, <code>pages_show_list</code>, <code>pages_read_engagement</code>, <code>business_management</code>. Retire toute permission en trop (un scope obsolète comme <code>pages_read_user_content</code> ou <code>pages_manage_engagement</code> → erreur <em>« Invalid Scopes »</em> au moment du <em>Generate</em>).</li>
+            <li>Dans <strong>Autorisations</strong>, garde <strong>exactement ces six</strong> et rien d'autre : <code>instagram_basic</code>, <code>instagram_content_publish</code>, <code>pages_show_list</code>, <code>pages_read_engagement</code>, <code>pages_manage_posts</code>, <code>business_management</code>. Sans <code>instagram_content_publish</code> et <code>pages_manage_posts</code>, le feed s'affiche mais la publication échoue. Retire toute permission en trop (un scope obsolète comme <code>pages_read_user_content</code> ou <code>pages_manage_engagement</code> → erreur <em>« Invalid Scopes »</em> au moment du <em>Generate</em>).</li>
             <li>Clique <strong>Generate Access Token</strong>.</li>
             <li>
               ⚠️ Dans la fenêtre Facebook, <strong>ne va pas trop vite</strong> :
@@ -323,7 +326,8 @@ const metaStatus = route.query.meta as string | undefined;
 
           <h4>4 · (Recommandé) Rendre le jeton durable</h4>
           <p>
-            Le jeton de l'Explorer expire en ~1-2 h. Pour ~60 jours : ouvre le
+            Le jeton de l'Explorer expire en ~1-2 h. Pour ~60 jours (à renouveler ensuite, sinon
+            les publications échouent) : ouvre le
             <a href="https://developers.facebook.com/tools/debug/accesstoken" target="_blank" rel="noopener">Débogueur de jeton</a>,
             colle-le, et clique <strong>« Extend Access Token »</strong> en bas. Recopie le jeton long.
           </p>
